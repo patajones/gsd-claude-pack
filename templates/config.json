@@ -1,0 +1,44 @@
+{
+  "version": "1.0.0",
+  "projectName": "[Your Project Name]",
+  "team": {
+    "size": 2,
+    "members": [
+      {
+        "name": "[Team Member Name]",
+        "role": "[Role]",
+        "email": "[email@example.com]"
+      }
+    ]
+  },
+  "workflow": {
+    "research": true,
+    "plan_check": true,
+    "verifier": true,
+    "auto_advance": false,
+    "discuss_mode": "discuss"
+  },
+  "models": {
+    "profile": "balanced",
+    "planning": "opus",
+    "execution": "sonnet",
+    "verification": "sonnet",
+    "research": "sonnet"
+  },
+  "git": {
+    "branching_strategy": "none",
+    "auto_commit": true,
+    "commit_format": "conventional",
+    "repository": "[git repository URL]"
+  },
+  "parallelization": {
+    "enabled": true,
+    "max_concurrent": 3
+  },
+  "preferences": {
+    "verbose_logging": false,
+    "commit_on_task_complete": true,
+    "auto_update_state": true,
+    "timezone": "UTC"
+  }
+}

@@ -1,0 +1,440 @@
+---
+name: gsd:execute
+description: Execute all plans in a phase, with parallel task handling and verification
+argument-hint: "[phase-number] [--serial] [--task-filter=pattern]"
+allowed-tools: [Read, Write, Edit, Bash, Grep, Glob, Task, WebFetch, WebSearch]
+---
+
+<objective>
+Execute all execution plans for a phase by spawning parallel task agents for independent work, handling sequential dependencies, committing atomically per task, and verifying phase success. Create summaries and verification results automatically.
+</objective>
+
+<process>
+
+## Step 1: Validate and Load Context
+- Confirm phase number provided
+- Check that `.project/` exists
+- Verify all planning artifacts exist:
+  - `.project/phases/NN-slug/NN-PLAN-001.md` through `NN-PLAN-NNN.md`
+  - `.project/phases/NN-slug/NN-EXECUTION-PLAN.md`
+- Load execution dependencies from plans
+
+If any plan missing: error with list of expected plans
+
+Check flags:
+- `--serial`: Execute all tasks sequentially (ignore parallelization)
+- `--task-filter=pattern`: Only execute plans matching pattern (e.g., "001|002")
+
+## Step 2: Analyze Execution Topology
+Parse all NN-PLAN-NNN.md files to build execution graph:
+
+1. Extract dependencies from each task:
+   - "Other tasks" section (task-to-task dependencies)
+   - "External" section (library/API dependencies)
+
+2. Build dependency graph:
+   - Identify nodes with no dependencies (can start immediately)
+   - Identify critical path (longest sequence of dependencies)
+   - Identify parallel opportunities (independent tasks)
+
+3. Group into execution waves:
+   - Wave 1: All independent tasks
+   - Wave 2: Tasks depending only on Wave 1
+   - [Additional waves based on chains]
+
+4. Create execution schedule:
+   ```
+   Wave 1 (parallel, ~12:00-14:00):
+     - Task 001: [name] (executor: agent)
+     - Task 002: [name] (executor: agent)
+
+   Wave 2 (sequential, ~14:00-15:30):
+     - Task 003: [name] depends on 001, 002 (executor: agent)
+
+   [Additional waves]
+   ```
+
+## Step 3: Prepare Execution Context
+For each task, gather all necessary context to pass to executor agent:
+
+Context bundle for each task includes:
+- **NN-PLAN-NNN.md**: Full task definition and steps
+- **NN-CONTEXT.md**: Relevant decisions from phase discussion
+- **PROJECT.md**: Tech stack, constraints, vision
+- **Previous summaries**: From earlier phases (NN-SUMMARY-NNN.md if available)
+- **Research findings**: From NN-RESEARCH.md if relevant
+- **Verification expectations**: From NN-VERIFICATION-PLANS.md
+
+Executor agents receive fresh context so they have everything needed.
+
+## Step 4: Spawn Executor Agents (Wave 1 - Parallel)
+
+For each task in Wave 1, spawn a parallel executor task:
+
+```
+Executor Task [NN-NNN]: [Task Name]
+
+You are an executor for the GSD Claude Pack project.
+
+Task: Phase [NN] Plan [NNN] - [Task Name]
+Phase: [Phase Name]
+Phase Requirements: [REQ list]
+Project Vision: [from PROJECT.md]
+Tech Stack: [from PROJECT.md]
+
+=== TASK DEFINITION ===
+[Full content of NN-PLAN-NNN.md]
+
+=== EXECUTION INSTRUCTIONS ===
+
+Your mission: Complete this task exactly as specified in the task definition above.
+
+Steps:
+1. Review the task definition completely
+2. Follow the detailed steps in order
+3. Create/modify files as specified
+4. Run verification steps
+5. Verify all acceptance criteria pass
+6. Commit changes with message: "[NN-NNN] [Task Name]"
+
+Context Available:
+- Phase decisions: [NN-CONTEXT.md]
+- Research findings: [NN-RESEARCH.md]
+- Project context: [PROJECT.md]
+- Previous phases: [summaries if available]
+
+Critical Requirements:
+- Follow file paths exactly
+- Implement per specifications in task definition
+- All verification steps must pass before completion
+- Code must meet team standards (linting, formatting)
+- Commit atomically with provided message
+- Do NOT skip verification steps
+
+If you encounter blockers:
+1. Try to resolve within the scope of the task
+2. If unresolvable, document the blocker clearly
+3. Note in task summary what was blocked and why
+
+Success Criteria:
+- All files created/modified per specification
+- All verification steps pass
+- All acceptance criteria met
+- Atomic commit created
+- Task summary generated
+
+=== READY ===
+Execute this task now. When complete, provide a task execution summary.
+```
+
+Each executor task runs independently and in parallel.
+
+Track execution in real-time:
+```
+[NN-001] Status: In Progress... 🔄
+[NN-002] Status: In Progress... 🔄
+[NN-003] Status: Waiting (depends on NN-001, NN-002)
+```
+
+## Step 5: Monitor Wave 1 Execution
+While Wave 1 tasks execute:
+- Poll task status periodically
+- Collect task summaries as they complete
+- Watch for blockers or errors
+- Update STATE.md with progress
+
+For each completed task in Wave 1:
+- Verify executor generated task summary
+- Capture summary as `.project/phases/NN-slug/NN-SUMMARY-NNN.md`
+- Check git commit was created
+- Document any issues or deviations from plan
+
+Summary document format (generated by executor, captured by orchestrator):
+```markdown
+# Phase [NN]: Execution Summary - Plan [NNN]
+
+## Task
+[NN-NNN]: [Task Name]
+
+## Overview
+- Started: [time]
+- Completed: [time]
+- Effort: [hours spent]
+- Executor: [agent name]
+- Status: ✅ Complete / ⚠️ Partial / ❌ Failed
+
+## What Was Built
+[Description of changes made]
+
+## Files Created/Modified
+- [path]: [brief description of change]
+- [path]: [brief description]
+
+## Verification Results
+- [ ] Verification step 1: ✅ Pass
+- [ ] Verification step 2: ✅ Pass
+- [Additional verification results]
+
+## Acceptance Criteria
+- [ ] Code follows team standards: ✅
+- [ ] Tests passing: ✅
+- [ ] Documentation complete: ✅
+- [ ] No regressions: ✅
+- [ ] Ready to merge: ✅
+
+## Git Commit
+- Message: [NN-NNN] [Task Name]
+- Hash: [commit hash]
+- Changes: [files modified/added]
+
+## Blockers Encountered
+[None / List of blockers and resolutions]
+
+## Deviations from Plan
+[None / List of deviations and reasons]
+
+## Notes
+[Any additional context or lessons learned]
+
+---
+Completed: [date/time]
+Executor: [agent]
+```
+
+## Step 6: Execute Wave 2+ Tasks (Sequential or Parallel)
+After Wave 1 completes:
+1. Verify all Wave 1 tasks passed
+2. Check for blockers that prevent Wave 2
+3. If blockers: Handle (see error handling)
+4. If clear: Spawn Wave 2 executor agents
+
+For Wave 2+:
+- If `--serial` flag: Wait for each task to complete before spawning next
+- If parallel: Spawn all independent tasks simultaneously
+
+Same monitoring and summary capture as Wave 1.
+
+## Step 7: Handle Partial Success
+If a task fails:
+1. Capture failure summary
+2. Note in STATE.md as blocker
+3. Spawn debug agent to diagnose (see error handling)
+4. Ask user: "Create fix plan? Continue with next task? Abort phase?"
+
+Do not proceed to next task until decision made.
+
+## Step 8: Phase Completion Verification
+After all tasks complete:
+
+1. Check all NN-SUMMARY-NNN.md files exist
+2. Verify all acceptance criteria passed
+3. Verify all git commits created
+4. Check for unexpected changes to unrelated files
+
+Create `.project/phases/NN-slug/NN-VERIFICATION.md`:
+
+```markdown
+# Phase [NN]: Verification Results
+
+## Phase Overview
+- Phase: [NN]: [Phase Name]
+- Requirements: [REQ list]
+- Execution dates: [start] to [end]
+- Total effort: [hours]
+
+## Task Execution Summary
+| Task | Status | Duration | Blocker | Merged |
+|------|--------|----------|---------|--------|
+| [NN-001] | ✅ Complete | [hours] | None | Yes |
+| [NN-002] | ✅ Complete | [hours] | None | Yes |
+| [NN-NNN] | ✅ Complete | [hours] | None | Yes |
+
+## Blockers and Resolutions
+[List any blockers encountered and how resolved]
+
+## Deviations from Plan
+[Any deviations and reasons]
+
+## Quality Assessment
+- Code coverage: [%]
+- Tests passing: [count]/[total]
+- Linting issues: [count]
+- Review comments: [count]
+- Regressions found: [none/count]
+
+## Requirements Verification
+For each REQ in phase:
+- REQ-001: ✅ Implemented
+- REQ-002: ✅ Implemented
+- [Additional]
+
+## Risk Assessment
+- Risks realized: [list]
+- New risks identified: [list]
+- Mitigations effective: [yes/no]
+
+## Performance Metrics
+[Measure against any performance targets from NN-CONTEXT.md]
+
+## Success Criteria Met
+- [ ] All tasks executed: ✅
+- [ ] All verification steps passed: ✅
+- [ ] All acceptance criteria met: ✅
+- [ ] No regressions: ✅
+- [ ] Ready for UAT: ✅
+
+## Sign-Off
+- Executor: [agent/person]
+- Reviewer: [TBD]
+- Approval: [TBD]
+
+---
+Completed: [date]
+```
+
+## Step 9: Update Phase Status
+Update `.project/ROADMAP.md`:
+- Mark phase status as "Complete"
+- Update progress bar to 100%
+- Add completion date
+- Note any issues for retrospective
+
+Update `.project/STATE.md`:
+```
+## Current Position
+- Phase: [NN] Complete
+- Last Action: Phase [NN] executed successfully
+- Team Velocity: [estimate from actual hours]
+
+## Completed Phases
+- Phase [NN]: [date], [X] tasks, [Y] hours
+
+## Current Blockers
+[Any outstanding issues]
+```
+
+## Step 10: Execution Summary
+Display to user:
+
+```
+✅ Phase [NN] Execution Complete
+
+Execution Summary:
+- Tasks executed: [count]
+- Execution waves: [count]
+- Total effort: [hours]
+- Timeline: [start date] to [end date]
+- Status: ✅ All tasks passed
+
+Quality Metrics:
+- Requirements implemented: [count]/[total]
+- Acceptance criteria: [%]
+- Verification: ✅ All passed
+- Blockers: [none/count]
+- Regressions: [none/count]
+
+Artifacts:
+- Summaries: .project/phases/[NN-slug]/NN-SUMMARY-*.md
+- Verification: .project/phases/[NN-slug]/NN-VERIFICATION.md
+
+Changes by task:
+- [NN-001]: [files changed]
+- [NN-002]: [files changed]
+- [NN-NNN]: [files changed]
+
+Git commits: [count] new commits
+Branch: [current branch]
+
+Next: Run `gsd:verify [NN]` to conduct user acceptance testing
+```
+
+</process>
+
+<error-handling>
+
+### Task Execution Failure
+If a task fails:
+1. Capture failure summary
+2. Document what was completed vs. failed
+3. Spawn debug agent:
+   ```
+   Debug Agent for [NN-NNN]
+
+   Task: [task name] has failed.
+
+   Failure details:
+   [From task summary]
+
+   Your mission:
+   1. Understand the root cause of failure
+   2. Identify what went wrong in the plan
+   3. Suggest fix approach
+   4. Either: patch the executor, or create a fix plan
+
+   Output:
+   - Root cause analysis
+   - Suggested fix approach
+   - Risk of fix approach
+   - Recommendation: continue with fix plan vs. update task vs. manual fix
+   ```
+4. Ask user for decision on fix approach
+5. Either: create fix plan and re-execute, or manual fix, or skip
+
+### Blockers Between Waves
+If Wave N+1 cannot start due to blockers in Wave N:
+1. Identify blocking tasks
+2. Escalate to user: "Wave [N+1] blocked by [task]. What next?"
+3. Options:
+   - Fix the blocking task (loop back to debug)
+   - Work around the blocker (create bypass plan)
+   - Abort phase (rollback all changes)
+
+### Dependency Conflict
+If a task needs something from another task that failed:
+1. Mark dependent task as blocked
+2. Do not spawn it
+3. Wait for user decision on blocking task
+
+### Execution Timeout
+If a task takes longer than 2 hours:
+1. Interrupt and ask: "Task taking longer than planned. Continue or escalate?"
+2. If continue: extend timeout
+3. If escalate: pause and debug
+
+### Git Commit Failure
+If executor cannot commit changes:
+1. Capture what was built but not committed
+2. Spawn debug agent to diagnose git issue
+3. Fix git issue or manually commit
+4. Document in task summary
+
+</error-handling>
+
+<edge-cases>
+
+- **Task completes but verification fails**: Task executor should fix. If not, debug agent diagnoses and user decides on fix approach.
+
+- **Executor discovers plan is wrong**: Executor documents in summary. Phase completion summary flags for review. User can update plan and re-execute.
+
+- **Tests don't exist yet**: Task executor creates tests as part of task. If not, noted as blocker.
+
+- **External API not responding**: Executor documents in blocker. Mock or defer if possible. Escalate to user.
+
+- **One task breaks another (regression)**: Captured in verification. Debug agent diagnoses. Create fix plan.
+
+- **Very slow execution**: May indicate tasks are too large. Document in phase review.
+
+- **Team member interrupts**: STATE.md notes interruption, task can resume.
+
+</edge-cases>
+
+<tips>
+
+- Parallel execution is automatic - independent tasks run simultaneously
+- Each executor task has full context so they work independently
+- Atomic commits per task make rollback granular
+- Verification is comprehensive - catches quality issues early
+- Deviations from plan are documented, not hidden
+- If execution is slow, split tasks into smaller pieces for next phase
+
+</tips>
